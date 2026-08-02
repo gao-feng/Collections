@@ -1,0 +1,96 @@
+import { normalizePath, TFile, TFolder, Vault } from "obsidian";
+import { contentTitle, safeFilename, toMarkdown } from "./markdown";
+import type { SyncResult, ZhihuContent, ZhihuSyncSettings } from "./types";
+import { ZhihuApi } from "./zhihu-api";
+
+export class ZhihuSyncService {
+  constructor(private readonly vault: Vault, private readonly settings: ZhihuSyncSettings) {}
+
+  async sync(onProgress?: (message: string) => void): Promise<SyncResult> {
+    const result: SyncResult = { created: 0, updated: 0, skipped: 0, failed: 0 };
+    const api = new ZhihuApi(this.settings.cookie);
+    const root = normalizePath(this.settings.outputFolder || "知乎收藏");
+    await this.ensureFolder(root);
+    const items = await api.getAllCollectionContents(
+      this.settings.collectionId,
+      this.settings.pageSize,
+      (loaded, total) => onProgress?.(`正在读取收藏夹：${loaded}${total ? `/${total}` : ""}`)
+    );
+
+    for (let index = 0; index < items.length; index++) {
+      const item = items[index];
+      onProgress?.(`正在导入 ${index + 1}/${items.length}：${contentTitle(item)}`);
+      try {
+        await this.saveItem(api, root, item, result);
+      } catch (error) {
+        console.error("Zhihu Favorites Sync: item failed", item.id, error);
+        result.failed++;
+      }
+    }
+    return result;
+  }
+
+  private async saveItem(api: ZhihuApi, root: string, item: ZhihuContent, result: SyncResult): Promise<void> {
+    const filename = `${safeFilename(contentTitle(item))} [zhihu-${item.type}-${item.id}].md`;
+    const path = normalizePath(`${root}/${filename}`);
+    const exact = this.vault.getAbstractFileByPath(path);
+    const suffix = ` [zhihu-${item.type}-${item.id}].md`;
+    const folder = this.vault.getAbstractFileByPath(root);
+    const byStableId = folder instanceof TFolder
+      ? folder.children.find((child): child is TFile => child instanceof TFile && child.name.endsWith(suffix))
+      : undefined;
+    const existing = exact ?? byStableId;
+    if (existing && !(existing instanceof TFile)) throw new Error(`${path} 不是文件`);
+    if (existing && !this.settings.updateExisting) {
+      result.skipped++;
+      return;
+    }
+
+    let markdown = toMarkdown(item);
+    if (this.settings.downloadImages) markdown = await this.localizeImages(api, root, item, markdown);
+    if (existing) {
+      await this.vault.process(existing, () => markdown);
+      result.updated++;
+    } else {
+      await this.vault.create(path, markdown);
+      result.created++;
+    }
+  }
+
+  private async localizeImages(api: ZhihuApi, root: string, item: ZhihuContent, markdown: string): Promise<string> {
+    const matches = [...markdown.matchAll(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/g)];
+    if (!matches.length) return markdown;
+    const assetFolder = normalizePath(`${root}/assets/${item.type}-${item.id}`);
+    await this.ensureFolder(assetFolder);
+    let output = markdown;
+    for (let index = 0; index < matches.length; index++) {
+      const [whole, alt, url] = matches[index];
+      try {
+        const extension = imageExtension(url);
+        const imagePath = normalizePath(`${assetFolder}/${String(index + 1).padStart(3, "0")}.${extension}`);
+        if (!this.vault.getAbstractFileByPath(imagePath)) {
+          await this.vault.createBinary(imagePath, await api.download(url));
+        }
+        output = output.replace(whole, `![${alt}](${encodeURI(imagePath)})`);
+      } catch (error) {
+        console.warn("Zhihu Favorites Sync: image failed", url, error);
+      }
+    }
+    return output;
+  }
+
+  private async ensureFolder(path: string): Promise<void> {
+    const parts = normalizePath(path).split("/");
+    let current = "";
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.vault.getAbstractFileByPath(current)) await this.vault.createFolder(current);
+    }
+  }
+}
+
+function imageExtension(url: string): string {
+  const match = url.split("?")[0].match(/\.([a-zA-Z0-9]{2,5})$/);
+  const ext = match?.[1]?.toLowerCase();
+  return ext && ["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(ext) ? ext : "jpg";
+}
