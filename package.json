@@ -17,6 +17,8 @@
     "typescript": "^5.7.2"
   },
   "dependencies": {
+    "json-bigint": "^1.0.0",
+    "@types/json-bigint": "^1.0.4",
     "turndown": "^7.2.0",
     "@types/turndown": "^5.0.5"
   }

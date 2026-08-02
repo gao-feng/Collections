@@ -1,5 +1,8 @@
 import { requestUrl } from "obsidian";
+import JSONBigFactory from "json-bigint";
 import type { ZhihuContent, ZhihuPage } from "./types";
+
+const JSONBig = JSONBigFactory({ storeAsString: true });
 
 const COLLECTION_INCLUDE = [
   "data[*].content,content.type,content.id,content.title,content.url,content.excerpt",
@@ -33,7 +36,7 @@ export class ZhihuApi {
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`知乎接口请求失败（HTTP ${response.status}）。`);
     }
-    return response.json as ZhihuPage;
+    return parseZhihuJson<ZhihuPage>(response.text);
   }
 
   async getAllCollectionContents(
@@ -67,7 +70,7 @@ export class ZhihuApi {
       endpoint.searchParams.set("include", ANSWER_INCLUDE);
       url = endpoint.toString();
     } else if (item.type === "article") {
-      url = `https://www.zhihu.com/api/v4/articles/${id}`;
+      url = `https://zhuanlan.zhihu.com/api/articles/${id}`;
     } else if (item.type === "pin") {
       url = `https://www.zhihu.com/api/v4/pins/${id}`;
     } else {
@@ -78,7 +81,7 @@ export class ZhihuApi {
     const response = await requestUrl({
       url,
       method: "GET",
-      headers: this.headers(),
+      headers: this.headers(item.type === "article" ? "https://zhuanlan.zhihu.com/" : undefined),
       throw: false
     });
     if (response.status === 401 || response.status === 403) {
@@ -87,13 +90,15 @@ export class ZhihuApi {
     if (response.status < 200 || response.status >= 300) {
       throw new Error(`获取 ${item.type} ${item.id} 全文失败（HTTP ${response.status}）。`);
     }
-    const detail = response.json as ZhihuContent;
+    const detail = parseZhihuJson<ZhihuContent & { created?: number; updated?: number }>(response.text);
     if (!detail?.content?.trim()) {
       throw new Error(`知乎没有返回 ${item.type} ${item.id} 的完整正文。`);
     }
     return {
       ...item,
       ...detail,
+      created_time: detail.created_time ?? detail.created ?? item.created_time,
+      updated_time: detail.updated_time ?? detail.updated ?? item.updated_time,
       author: { ...item.author, ...detail.author },
       question: { ...item.question, ...detail.question }
     };
@@ -107,12 +112,21 @@ export class ZhihuApi {
     return response.arrayBuffer;
   }
 
-  private headers(): Record<string, string> {
+  private headers(referer = "https://www.zhihu.com/"): Record<string, string> {
     return {
       Cookie: this.cookie.trim(),
-      Referer: "https://www.zhihu.com/",
+      Referer: referer,
       "User-Agent": "Mozilla/5.0 (Obsidian Zhihu Favorites Sync)",
       Accept: "application/json, text/plain, */*"
     };
+  }
+}
+
+function parseZhihuJson<T>(text: string): T {
+  try {
+    return JSONBig.parse(text) as T;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`知乎返回的数据无法解析：${message}`);
   }
 }
