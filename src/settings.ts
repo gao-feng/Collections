@@ -81,9 +81,106 @@ export class ZhihuSettingTab extends PluginSettingTab {
           if (Number.isFinite(parsed)) this.plugin.settings.pageSize = Math.max(1, Math.min(50, parsed));
           await this.plugin.saveSettings();
         }));
+
+    containerEl.createEl("h3", { text: "AI 自动分类" });
+    new Setting(containerEl)
+      .setName("启用 AI 自动分类")
+      .setDesc("根据标题和全文生成分类、标签和摘要，并保存到分类子目录。调用 API 会产生费用。")
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.aiClassification)
+        .onChange(async (value) => { this.plugin.settings.aiClassification = value; await this.plugin.saveSettings(); }));
+
+    new Setting(containerEl)
+      .setName("AI 服务商")
+      .setDesc("选择预设后会自动填写协议、Base URL 和模型，仍可继续手动修改。")
+      .addDropdown((dropdown) => dropdown
+        .addOptions({
+          deepseek: "DeepSeek",
+          minimax: "MiniMax",
+          openai: "OpenAI",
+          anthropic: "Anthropic",
+          custom: "自定义"
+        })
+        .setValue(this.plugin.settings.aiProvider)
+        .onChange(async (value) => {
+          applyProviderPreset(this.plugin.settings, value as typeof this.plugin.settings.aiProvider);
+          await this.plugin.saveSettings();
+          this.display();
+        }));
+
+    new Setting(containerEl)
+      .setName("兼容协议")
+      .setDesc("OpenAI 使用 Chat Completions；Anthropic 使用 Messages API。")
+      .addDropdown((dropdown) => dropdown
+        .addOptions({ openai: "OpenAI 兼容", anthropic: "Anthropic 兼容" })
+        .setValue(this.plugin.settings.aiProtocol)
+        .onChange(async (value) => {
+          this.plugin.settings.aiProtocol = value as "openai" | "anthropic";
+          this.plugin.settings.aiProvider = "custom";
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("Base URL")
+      .setDesc("可填写服务根地址、/v1 地址或完整的 chat/completions、messages 地址。")
+      .addText((text) => text
+        .setValue(this.plugin.settings.aiBaseUrl)
+        .onChange(async (value) => {
+          this.plugin.settings.aiBaseUrl = value.trim();
+          await this.plugin.saveSettings();
+        }));
+
+    new Setting(containerEl)
+      .setName("API Key")
+      .setDesc("仅保存在当前 Vault 的插件 data.json 中，并只发送到上方 Base URL。请勿分享该文件。")
+      .addText((text) => {
+        text.setPlaceholder("sk-...")
+          .setValue(this.plugin.settings.aiApiKey)
+          .onChange(async (value) => { this.plugin.settings.aiApiKey = value.trim(); await this.plugin.saveSettings(); });
+        text.inputEl.type = "password";
+      });
+
+    new Setting(containerEl)
+      .setName("分类模型")
+      .setDesc("模型名由服务商决定，例如 deepseek-v4-flash、MiniMax-M2.7、gpt-5.6-luna。")
+      .addText((text) => text
+        .setValue(this.plugin.settings.aiModel)
+        .onChange(async (value) => { this.plugin.settings.aiModel = value.trim(); await this.plugin.saveSettings(); }));
+
+    new Setting(containerEl)
+      .setName("可选分类")
+      .setDesc("使用逗号或换行分隔。AI 必须从这些分类中选择一个。")
+      .addTextArea((text) => {
+        text.setValue(this.plugin.settings.aiCategories)
+          .onChange(async (value) => { this.plugin.settings.aiCategories = value; await this.plugin.saveSettings(); });
+        text.inputEl.rows = 5;
+        text.inputEl.style.width = "100%";
+      });
+
+    new Setting(containerEl)
+      .setName("每次同步重新分类")
+      .setDesc("关闭时复用笔记中的 ai_category，避免重复调用 API；开启后每次重新分析。")
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.reclassifyOnSync)
+        .onChange(async (value) => { this.plugin.settings.reclassifyOnSync = value; await this.plugin.saveSettings(); }));
   }
 }
 
 function extractCollectionId(value: string): string {
   return value.trim().match(/(?:collection\/)?(\d+)/)?.[1] ?? value.trim();
+}
+
+function applyProviderPreset(settings: ZhihuFavoritesPlugin["settings"], provider: ZhihuFavoritesPlugin["settings"]["aiProvider"]): void {
+  settings.aiProvider = provider;
+  const presets = {
+    deepseek: { protocol: "openai" as const, baseUrl: "https://api.deepseek.com", model: "deepseek-v4-flash" },
+    minimax: { protocol: "openai" as const, baseUrl: "https://api.minimaxi.com/v1", model: "MiniMax-M2.7" },
+    openai: { protocol: "openai" as const, baseUrl: "https://api.openai.com/v1", model: "gpt-5.6-luna" },
+    anthropic: { protocol: "anthropic" as const, baseUrl: "https://api.anthropic.com", model: "claude-sonnet-5" }
+  };
+  if (provider === "custom") return;
+  const preset = presets[provider];
+  settings.aiProtocol = preset.protocol;
+  settings.aiBaseUrl = preset.baseUrl;
+  settings.aiModel = preset.model;
 }

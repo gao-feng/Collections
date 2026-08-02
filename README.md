@@ -40,6 +40,27 @@ Cookie 属于敏感登录信息，只应保存在自己的设备上，不要提�
 
 因此同一条内容不会重复创建。若标题在知乎发生变化，旧文件名不会被自动重命名；这是为了避免破坏 Obsidian 内部链接。
 
+## AI 自动分类
+
+在插件设置中开启“AI 自动分类”，填写 OpenAI API Key，并按需要编辑可选分类。同步时插件会根据标题、作者和全文选择一个分类，生成标签和摘要，然后保存为：
+
+```text
+知乎收藏/<AI 分类>/<笔记>.md
+```
+
+分类结果会写入 YAML 的 `ai_category`、`ai_summary` 和 `tags`。默认会复用已有分类，避免重复调用 API；需要重新整理时可开启“每次同步重新分类”。API Key 仅保存在当前 Vault 的插件 `data.json` 中，不要提交或分享该文件。
+
+内置服务商预设：
+
+| 服务商 | 协议 | 默认 Base URL | 默认模型 |
+| --- | --- | --- | --- |
+| DeepSeek | OpenAI 兼容 | `https://api.deepseek.com` | `deepseek-v4-flash` |
+| MiniMax | OpenAI 兼容 | `https://api.minimaxi.com/v1` | `MiniMax-M2.7` |
+| OpenAI | OpenAI 兼容 | `https://api.openai.com/v1` | `gpt-5.6-luna` |
+| Anthropic | Anthropic Messages | `https://api.anthropic.com` | `claude-sonnet-5` |
+
+也可以选择“自定义”，配置任意 OpenAI Chat Completions 或 Anthropic Messages 兼容服务的 Base URL 和模型名。
+
 ## 限制
 
 - 知乎没有为此用途提供稳定的公开 API，网页接口变化后可能需要更新插件。

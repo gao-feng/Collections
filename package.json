@@ -1,6 +1,6 @@
 {
   "name": "obsidian-zhihu-favorites",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Sync Zhihu collection content into an Obsidian vault.",
   "main": "main.js",
   "scripts": {

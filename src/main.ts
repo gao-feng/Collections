@@ -9,7 +9,15 @@ const DEFAULT_SETTINGS: ZhihuSyncSettings = {
   outputFolder: "知乎收藏",
   downloadImages: true,
   updateExisting: true,
-  pageSize: 20
+  pageSize: 20,
+  aiClassification: false,
+  aiProvider: "deepseek",
+  aiProtocol: "openai",
+  aiApiKey: "",
+  aiBaseUrl: "https://api.deepseek.com",
+  aiModel: "deepseek-v4-flash",
+  aiCategories: "技术与编程, 职场与商业, 个人成长, 心理与关系, 社会与文化, 历史与政治, 科学与健康, 教育, 财经与投资, 生活方式, 文学与艺术, 其他",
+  reclassifyOnSync: false
 };
 
 export default class ZhihuFavoritesPlugin extends Plugin {
@@ -28,7 +36,15 @@ export default class ZhihuFavoritesPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const loaded = (await this.loadData()) as Partial<ZhihuSyncSettings> & { openAiApiKey?: string; openAiModel?: string } | null;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded || {});
+    if (!this.settings.aiApiKey && loaded?.openAiApiKey) this.settings.aiApiKey = loaded.openAiApiKey;
+    if (loaded?.openAiModel && !loaded.aiModel) {
+      this.settings.aiProvider = "openai";
+      this.settings.aiProtocol = "openai";
+      this.settings.aiBaseUrl = "https://api.openai.com/v1";
+      this.settings.aiModel = loaded.openAiModel;
+    }
   }
 
   async saveSettings(): Promise<void> {
@@ -46,6 +62,10 @@ export default class ZhihuFavoritesPlugin extends Plugin {
     }
     if (!this.settings.cookie) {
       new Notice("请先在插件设置中填写知乎 Cookie。", 5000);
+      return;
+    }
+    if (this.settings.aiClassification && !this.settings.aiApiKey.trim()) {
+      new Notice("已启用 AI 自动分类，请先填写 AI 服务 API Key。", 5000);
       return;
     }
 

@@ -2,6 +2,8 @@ import { normalizePath, TFile, TFolder, Vault } from "obsidian";
 import { contentTitle, safeFilename, toMarkdown } from "./markdown";
 import type { SyncResult, ZhihuContent, ZhihuSyncSettings } from "./types";
 import { ZhihuApi } from "./zhihu-api";
+import { AiClassifier } from "./ai-classifier";
+import type { AiClassification } from "./types";
 
 export class ZhihuSyncService {
   constructor(private readonly vault: Vault, private readonly settings: ZhihuSyncSettings) {}
@@ -32,30 +34,56 @@ export class ZhihuSyncService {
 
   private async saveItem(api: ZhihuApi, root: string, item: ZhihuContent, result: SyncResult): Promise<void> {
     const filename = `${safeFilename(contentTitle(item))} [zhihu-${item.type}-${item.id}].md`;
-    const path = normalizePath(`${root}/${filename}`);
-    const exact = this.vault.getAbstractFileByPath(path);
     const suffix = ` [zhihu-${item.type}-${item.id}].md`;
     const folder = this.vault.getAbstractFileByPath(root);
-    const byStableId = folder instanceof TFolder
-      ? folder.children.find((child): child is TFile => child instanceof TFile && child.name.endsWith(suffix))
-      : undefined;
-    const existing = exact ?? byStableId;
-    if (existing && !(existing instanceof TFile)) throw new Error(`${path} 不是文件`);
+    const existing = folder instanceof TFolder ? findByStableId(folder, suffix) : undefined;
     if (existing && !this.settings.updateExisting) {
       result.skipped++;
       return;
     }
 
     const fullItem = await api.getFullContent(item);
-    let markdown = toMarkdown(fullItem);
+    let classification: AiClassification | undefined;
+    if (this.settings.aiClassification) {
+      classification = existing && !this.settings.reclassifyOnSync
+        ? await this.readCachedClassification(existing)
+        : undefined;
+      classification ??= await new AiClassifier(this.settings).classify(fullItem);
+    }
+    const targetFolder = classification
+      ? normalizePath(`${root}/${safeFilename(classification.category)}`)
+      : root;
+    await this.ensureFolder(targetFolder);
+    const targetPath = normalizePath(`${targetFolder}/${existing?.name || filename}`);
+    if (existing && existing.path !== targetPath) {
+      const collision = this.vault.getAbstractFileByPath(targetPath);
+      if (collision && collision !== existing) throw new Error(`分类目标文件已存在：${targetPath}`);
+      await this.vault.rename(existing, targetPath);
+    }
+
+    let markdown = toMarkdown(fullItem, classification);
     if (this.settings.downloadImages) markdown = await this.localizeImages(api, root, fullItem, markdown);
     if (existing) {
       await this.vault.process(existing, () => markdown);
       result.updated++;
     } else {
-      await this.vault.create(path, markdown);
+      await this.vault.create(targetPath, markdown);
       result.created++;
     }
+  }
+
+  private async readCachedClassification(file: TFile): Promise<AiClassification | undefined> {
+    const markdown = await this.vault.cachedRead(file);
+    const frontmatter = markdown.match(/^---\n([\s\S]*?)\n---/)?.[1];
+    if (!frontmatter) return undefined;
+    const category = parseYamlString(frontmatter.match(/^ai_category:\s*(.+)$/m)?.[1]);
+    const summary = parseYamlString(frontmatter.match(/^ai_summary:\s*(.+)$/m)?.[1]);
+    if (!category || !summary) return undefined;
+    const tagsBlock = frontmatter.match(/^tags:\s*\n((?:\s+-.*\n?)*)/m)?.[1] || "";
+    const tags = [...tagsBlock.matchAll(/^\s+-\s+(.+)$/gm)]
+      .map((match) => parseYamlString(match[1]))
+      .filter((tag): tag is string => Boolean(tag && tag !== "知乎收藏"));
+    return { category, summary, tags };
   }
 
   private async localizeImages(api: ZhihuApi, root: string, item: ZhihuContent, markdown: string): Promise<string> {
@@ -88,6 +116,26 @@ export class ZhihuSyncService {
       if (!this.vault.getAbstractFileByPath(current)) await this.vault.createFolder(current);
     }
   }
+}
+
+function findByStableId(folder: TFolder, suffix: string): TFile | undefined {
+  for (const child of folder.children) {
+    if (child instanceof TFile && child.name.endsWith(suffix)) return child;
+    if (child instanceof TFolder) {
+      const nested = findByStableId(child, suffix);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
+
+function parseYamlString(value?: string): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"')) {
+    try { return JSON.parse(trimmed) as string; } catch { return undefined; }
+  }
+  return trimmed;
 }
 
 function imageExtension(url: string): string {

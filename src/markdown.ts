@@ -1,5 +1,5 @@
 import TurndownService from "turndown";
-import type { ZhihuContent } from "./types";
+import type { AiClassification, ZhihuContent } from "./types";
 
 const turndown = new TurndownService({
   headingStyle: "atx",
@@ -31,7 +31,7 @@ export function sourceUrl(item: ZhihuContent): string {
   return `https://www.zhihu.com/${item.type}/${item.id}`;
 }
 
-export function toMarkdown(item: ZhihuContent): string {
+export function toMarkdown(item: ZhihuContent, classification?: AiClassification): string {
   const title = contentTitle(item);
   const author = cleanText(item.author?.name || "未知作者");
   const body = item.content ? turndown.turndown(item.content) : (item.excerpt || "");
@@ -44,10 +44,13 @@ export function toMarkdown(item: ZhihuContent): string {
     `source: ${yamlString(sourceUrl(item))}`,
     `zhihu_id: ${yamlString(String(item.id))}`,
     `zhihu_type: ${yamlString(item.type)}`,
+    classification ? `ai_category: ${yamlString(classification.category)}` : "",
+    classification ? `ai_summary: ${yamlString(classification.summary)}` : "",
     created ? `created: ${created}` : "",
     updated ? `updated: ${updated}` : "",
     "tags:",
     "  - 知乎收藏",
+    ...(classification?.tags || []).map((tag) => `  - ${yamlString(tag)}`),
     "---"
   ].filter(Boolean).join("\n");
   return `${frontmatter}\n\n# ${title}\n\n> 作者：${author} · [查看知乎原文](${sourceUrl(item)})\n\n${body.trim()}\n`;

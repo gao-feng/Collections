@@ -5,6 +5,20 @@ export interface ZhihuSyncSettings {
   downloadImages: boolean;
   updateExisting: boolean;
   pageSize: number;
+  aiClassification: boolean;
+  aiProvider: "openai" | "deepseek" | "minimax" | "anthropic" | "custom";
+  aiProtocol: "openai" | "anthropic";
+  aiApiKey: string;
+  aiBaseUrl: string;
+  aiModel: string;
+  aiCategories: string;
+  reclassifyOnSync: boolean;
+}
+
+export interface AiClassification {
+  category: string;
+  tags: string[];
+  summary: string;
 }
 
 export interface ZhihuAuthor {
