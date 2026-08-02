@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type ZhihuFavoritesPlugin from "./main";
+import { ZhihuQrLoginModal } from "./qr-login";
 
 export class ZhihuSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: ZhihuFavoritesPlugin) {
@@ -16,6 +17,20 @@ export class ZhihuSettingTab extends PluginSettingTab {
     });
 
     new Setting(containerEl)
+      .setName("扫码登录")
+      .setDesc(this.plugin.settings.cookie ? "当前已保存登录状态；可重新扫码刷新。" : "使用知乎 App 扫码登录，无需手动复制 Cookie。")
+      .addButton((button) => button
+        .setButtonText(this.plugin.settings.cookie ? "重新扫码登录" : "扫码登录")
+        .setCta()
+        .onClick(() => {
+          new ZhihuQrLoginModal(this.app, async (cookie) => {
+            this.plugin.settings.cookie = cookie;
+            await this.plugin.saveSettings();
+            this.display();
+          }).open();
+        }));
+
+    new Setting(containerEl)
       .setName("收藏夹 ID")
       .setDesc("收藏夹网址末尾的数字，例如 https://www.zhihu.com/collection/123456789 中的 123456789。")
       .addText((text) => text
@@ -25,7 +40,7 @@ export class ZhihuSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("知乎 Cookie")
-      .setDesc("登录知乎后，从浏览器开发者工具 Network 请求头中复制完整 Cookie。Cookie 失效后需要重新填写。")
+      .setDesc("扫码登录会自动填写；也可从浏览器开发者工具 Network 请求头中手动复制。Cookie 失效后需要重新登录。")
       .addTextArea((text) => {
         text.setPlaceholder("z_c0=...; d_c0=...")
           .setValue(this.plugin.settings.cookie)
