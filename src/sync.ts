@@ -46,8 +46,9 @@ export class ZhihuSyncService {
       return;
     }
 
-    let markdown = toMarkdown(item);
-    if (this.settings.downloadImages) markdown = await this.localizeImages(api, root, item, markdown);
+    const fullItem = await api.getFullContent(item);
+    let markdown = toMarkdown(fullItem);
+    if (this.settings.downloadImages) markdown = await this.localizeImages(api, root, fullItem, markdown);
     if (existing) {
       await this.vault.process(existing, () => markdown);
       result.updated++;

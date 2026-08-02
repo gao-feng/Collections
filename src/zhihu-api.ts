@@ -7,6 +7,12 @@ const COLLECTION_INCLUDE = [
   "content.question.id,content.question.title"
 ].join(",");
 
+const ANSWER_INCLUDE = [
+  "content,excerpt,created_time,updated_time",
+  "author.name,author.url_token",
+  "question.id,question.title"
+].join(",");
+
 export class ZhihuApi {
   constructor(private readonly cookie: string) {}
 
@@ -51,6 +57,46 @@ export class ZhihuApi {
       offset += items.length;
     }
     return results;
+  }
+
+  async getFullContent(item: ZhihuContent): Promise<ZhihuContent> {
+    const id = encodeURIComponent(String(item.id));
+    let url: string;
+    if (item.type === "answer") {
+      const endpoint = new URL(`https://www.zhihu.com/api/v4/answers/${id}`);
+      endpoint.searchParams.set("include", ANSWER_INCLUDE);
+      url = endpoint.toString();
+    } else if (item.type === "article") {
+      url = `https://www.zhihu.com/api/v4/articles/${id}`;
+    } else if (item.type === "pin") {
+      url = `https://www.zhihu.com/api/v4/pins/${id}`;
+    } else {
+      if (item.content?.trim()) return item;
+      throw new Error(`暂不支持获取 ${item.type} 类型的完整正文。`);
+    }
+
+    const response = await requestUrl({
+      url,
+      method: "GET",
+      headers: this.headers(),
+      throw: false
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`获取 ${item.type} ${item.id} 全文时登录状态失效。`);
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`获取 ${item.type} ${item.id} 全文失败（HTTP ${response.status}）。`);
+    }
+    const detail = response.json as ZhihuContent;
+    if (!detail?.content?.trim()) {
+      throw new Error(`知乎没有返回 ${item.type} ${item.id} 的完整正文。`);
+    }
+    return {
+      ...item,
+      ...detail,
+      author: { ...item.author, ...detail.author },
+      question: { ...item.question, ...detail.question }
+    };
   }
 
   async download(url: string): Promise<ArrayBuffer> {
