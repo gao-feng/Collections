@@ -13,6 +13,9 @@ export class ZhihuSyncService {
     const api = new ZhihuApi(this.settings.cookie);
     const root = normalizePath(this.settings.outputFolder || "知乎收藏");
     await this.ensureFolder(root);
+
+    const localIndex = await this.buildLocalIndex(root);
+
     const items = await api.getAllCollectionContents(
       this.settings.collectionId,
       this.settings.pageSize,
@@ -23,7 +26,7 @@ export class ZhihuSyncService {
       const item = items[index];
       onProgress?.(`正在导入 ${index + 1}/${items.length}：${contentTitle(item)}`);
       try {
-        await this.saveItem(api, root, item, result);
+        await this.saveItem(api, root, localIndex, item, result);
       } catch (error) {
         console.error("Zhihu Favorites Sync: item failed", item.id, error);
         result.failed++;
@@ -32,12 +35,30 @@ export class ZhihuSyncService {
     return result;
   }
 
-  private async saveItem(api: ZhihuApi, root: string, item: ZhihuContent, result: SyncResult): Promise<void> {
-    const filename = `${safeFilename(contentTitle(item))} [zhihu-${item.type}-${item.id}].md`;
-    const suffix = ` [zhihu-${item.type}-${item.id}].md`;
+  private async buildLocalIndex(root: string): Promise<Map<string, TFile>> {
+    const index = new Map<string, TFile>();
     const folder = this.vault.getAbstractFileByPath(root);
-    const existing = folder instanceof TFolder ? findByStableId(folder, suffix) : undefined;
+    if (folder instanceof TFolder) collectNotes(folder, index);
+    return index;
+  }
+
+  private async saveItem(
+    api: ZhihuApi,
+    root: string,
+    localIndex: Map<string, TFile>,
+    item: ZhihuContent,
+    result: SyncResult
+  ): Promise<void> {
+    const stableKey = `${item.type}-${item.id}`;
+    const filename = `${safeFilename(contentTitle(item))} [zhihu-${stableKey}].md`;
+    const existing = localIndex.get(stableKey);
+
     if (existing && !this.settings.updateExisting) {
+      result.skipped++;
+      return;
+    }
+
+    if (existing && !this.shouldReclassify() && await this.isContentUnchanged(item, existing)) {
       result.skipped++;
       return;
     }
@@ -70,6 +91,21 @@ export class ZhihuSyncService {
       await this.vault.create(targetPath, markdown);
       result.created++;
     }
+  }
+
+  private shouldReclassify(): boolean {
+    return Boolean(this.settings.aiClassification && this.settings.reclassifyOnSync);
+  }
+
+  private async isContentUnchanged(item: ZhihuContent, file: TFile): Promise<boolean> {
+    if (typeof item.updated_time !== "number") return false;
+    const remoteMs = item.updated_time * 1000;
+    const markdown = await this.vault.cachedRead(file);
+    const frontmatter = markdown.match(/^---\n([\s\S]*?)\n---/)?.[1];
+    const raw = frontmatter ? parseYamlString(frontmatter.match(/^updated:\s*(.+)$/m)?.[1]) : undefined;
+    if (!raw) return false;
+    const localMs = Date.parse(raw);
+    return Number.isFinite(localMs) && remoteMs <= localMs;
   }
 
   private async readCachedClassification(file: TFile): Promise<AiClassification | undefined> {
@@ -118,15 +154,15 @@ export class ZhihuSyncService {
   }
 }
 
-function findByStableId(folder: TFolder, suffix: string): TFile | undefined {
+function collectNotes(folder: TFolder, index: Map<string, TFile>): void {
   for (const child of folder.children) {
-    if (child instanceof TFile && child.name.endsWith(suffix)) return child;
-    if (child instanceof TFolder) {
-      const nested = findByStableId(child, suffix);
-      if (nested) return nested;
+    if (child instanceof TFile && child.extension === "md") {
+      const match = child.name.match(/\[zhihu-([a-z]+)-(\d+)\]\.md$/);
+      if (match) index.set(`${match[1]}-${match[2]}`, child);
+    } else if (child instanceof TFolder) {
+      collectNotes(child, index);
     }
   }
-  return undefined;
 }
 
 function parseYamlString(value?: string): string | undefined {
