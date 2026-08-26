@@ -241,7 +241,7 @@ export class ZhihuQrLoginModal extends Modal {
               resolve(cookieHeader);
             });
           })
-          .catch((error: unknown) => finish(() => reject(error)));
+          .catch((error: unknown) => finish(() => reject(error instanceof Error ? error : new Error(String(error)))));
       }, 1000);
       loginWindow.once("closed", () => {
         this.loginWindow = null;
@@ -257,8 +257,11 @@ function normalizeSetCookieHeaders(raw: unknown): string[] {
   return raw.split(/\r?\n|,(?=\s*[^;,=\s]+=[^;,]*)/).filter(Boolean);
 }
 
+type RequireFn = (id: string) => unknown;
+
 function resolveBrowserWindowConstructor(): BrowserWindowConstructor {
-  const runtimeRequire = (window as unknown as { require?: NodeRequire }).require ?? require;
+  const win = window as unknown as { require?: RequireFn };
+  const runtimeRequire: RequireFn = win.require ?? (require as RequireFn);
   const electron = runtimeRequire("electron") as ElectronRendererExports;
   if (typeof electron.BrowserWindow === "function") return electron.BrowserWindow;
   if (typeof electron.remote?.BrowserWindow === "function") return electron.remote.BrowserWindow;

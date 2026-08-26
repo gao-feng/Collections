@@ -1,6 +1,8 @@
 import esbuild from "esbuild";
 import process from "process";
-import builtins from "builtin-modules";
+import { builtinModules } from "node:module";
+
+const builtins = builtinModules.filter((name) => !name.startsWith("_"));
 
 const production = process.argv[2] === "production";
 const context = await esbuild.context({

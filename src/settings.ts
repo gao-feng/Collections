@@ -10,11 +10,10 @@ export class ZhihuSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "知乎收藏同步" });
-    containerEl.createEl("p", {
-      text: "Cookie 仅保存在当前 Obsidian 仓库的插件数据中，并只发送给 zhihu.com。请勿分享 data.json。",
-      cls: "setting-item-description"
-    });
+    new Setting(containerEl)
+      .setName("知乎收藏同步")
+      .setDesc("Cookie 仅保存在当前 Obsidian 仓库的插件数据中，并只发送给 zhihu.com。请勿分享 data.json。")
+      .setHeading();
 
     new Setting(containerEl)
       .setName("扫码登录")
@@ -46,7 +45,7 @@ export class ZhihuSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.cookie)
           .onChange(async (value) => { this.plugin.settings.cookie = value.trim(); await this.plugin.saveSettings(); });
         text.inputEl.rows = 4;
-        text.inputEl.style.width = "100%";
+        text.inputEl.setCssStyles({ width: "100%" });
       });
 
     new Setting(containerEl)
@@ -82,7 +81,7 @@ export class ZhihuSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
-    containerEl.createEl("h3", { text: "AI 自动分类" });
+    new Setting(containerEl).setName("AI 自动分类").setHeading();
     new Setting(containerEl)
       .setName("启用 AI 自动分类")
       .setDesc("根据标题和全文生成分类、标签和摘要，并保存到分类子目录。调用 API 会产生费用。")
@@ -154,7 +153,7 @@ export class ZhihuSettingTab extends PluginSettingTab {
         text.setValue(this.plugin.settings.aiCategories)
           .onChange(async (value) => { this.plugin.settings.aiCategories = value; await this.plugin.saveSettings(); });
         text.inputEl.rows = 5;
-        text.inputEl.style.width = "100%";
+        text.inputEl.setCssStyles({ width: "100%" });
       });
 
     new Setting(containerEl)
