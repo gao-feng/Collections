@@ -4,6 +4,6 @@
   "version": "0.4.0",
   "minAppVersion": "1.5.0",
   "description": "将知乎收藏夹中的回答和文章同步为 Obsidian Markdown 笔记。",
-  "author": "Obsidian community",
+  "author": "gao-feng",
   "isDesktopOnly": true
 }
