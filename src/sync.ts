@@ -128,14 +128,20 @@ export class ZhihuSyncService {
     const assetFolder = normalizePath(`${root}/assets/${item.type}-${item.id}`);
     await this.ensureFolder(assetFolder);
     let output = markdown;
-    for (let index = 0; index < matches.length; index++) {
-      const [whole, alt, url] = matches[index];
+    const byUrl = new Map<string, string>();
+    for (const [whole, alt, url] of matches) {
       try {
+        const localized = byUrl.get(url);
+        if (localized) {
+          output = output.replace(whole, "");
+          continue;
+        }
         const extension = imageExtension(url);
-        const imagePath = normalizePath(`${assetFolder}/${String(index + 1).padStart(3, "0")}.${extension}`);
+        const imagePath = normalizePath(`${assetFolder}/${imageKey(url)}.${extension}`);
         if (!this.vault.getAbstractFileByPath(imagePath)) {
           await this.vault.createBinary(imagePath, await api.download(url));
         }
+        byUrl.set(url, imagePath);
         output = output.replace(whole, `![${alt}](${encodeURI(imagePath)})`);
       } catch (error) {
         console.warn("Zhihu Favorites Sync: image failed", url, error);
@@ -178,4 +184,18 @@ function imageExtension(url: string): string {
   const match = url.split("?")[0].match(/\.([a-zA-Z0-9]{2,5})$/);
   const ext = match?.[1]?.toLowerCase();
   return ext && ["jpg", "jpeg", "png", "gif", "webp", "svg"].includes(ext) ? ext : "jpg";
+}
+
+function imageKey(url: string): string {
+  // 去掉 query / hash，避免同一张图因 ?source=... 被当成两张
+  const normalized = url.split("?")[0].split("#")[0];
+  let h1 = 2166136261; // FNV-1a
+  let h2 = 5381; // djb2
+  for (let i = 0; i < normalized.length; i++) {
+    const c = normalized.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h2 = (Math.imul(h2, 33) + c) >>> 0;
+  }
+  return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 16);
 }
